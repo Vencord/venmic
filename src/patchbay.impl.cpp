@@ -1,7 +1,12 @@
 #include "patchbay.impl.hpp"
 #include "logger.hpp"
 
+#include <cerrno>
+#include <cstring>
 #include <string_view>
+
+#include <pipewire/node.h>
+#include <pipewire/context.h>
 
 #include <rohrkabel/device/device.hpp>
 #include <rohrkabel/spa/pod/builder.hpp>
@@ -508,6 +513,29 @@ namespace vencord
         co_await redirect(info);
 
         nodes[id] = std::move(info);
+
+        auto *const raw = node.get();
+        auto &listener  = bound.try_emplace(id, std::move(node), raw).first->second.listener;
+
+        listener.on<pw::node_event::info>(
+            [this, id](pw::node_info update)
+            {
+                const auto it = nodes.find(id);
+
+                if (it == nodes.end() || !(update.change_mask & PW_NODE_CHANGE_MASK_PROPS))
+                {
+                    return;
+                }
+
+                it->second.props = std::move(update.props);
+
+                if (!virt_mic.has_value() || virt_links.contains(id) || !should_link(it->second))
+                {
+                    return;
+                }
+
+                link(it->second, virt_mic->loopback_receiver.info());
+            });
     }
 
     template <>
@@ -698,6 +726,7 @@ namespace vencord
         virt_links.erase(id);
 
         nodes.erase(id);
+        bound.erase(id);
         ports.erase(id);
         links.erase(id);
 
@@ -822,13 +851,19 @@ namespace vencord
             return bail();
         }
 
-        if (auto result = pw::context::create(loop))
+        // Loopback nodes inherit these, otherwise app capture (e.g. OBS) sees them as the host app
+        auto props = pw::properties::create({
+            {"application.name", "venmic"},
+            {"application.process.binary", "venmic"},
+        });
+
+        if (auto *raw = pw_context_new(loop->loop(), std::move(props).release(), 0))
         {
-            context = std::move(*result);
+            context = pw::context::from(raw, loop);
         }
         else
         {
-            logger::get()(error, "could not create context: {}", result.error().message());
+            logger::get()(error, "could not create context: {}", std::strerror(errno));
             return bail();
         }
 
