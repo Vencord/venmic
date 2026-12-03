@@ -16,6 +16,7 @@
 #include <rohrkabel/link/link.hpp>
 #include <rohrkabel/port/port.hpp>
 #include <rohrkabel/node/node.hpp>
+#include <rohrkabel/node/events.hpp>
 
 #include <rohrkabel/metadata/events.hpp>
 #include <rohrkabel/metadata/metadata.hpp>
@@ -32,6 +33,12 @@ namespace vencord
     {
         pw::metadata value;
         pw::metadata_listener listener;
+    };
+
+    struct bound_node
+    {
+        pw::node value;
+        pw::node_listener listener;
     };
 
     struct share_node
@@ -80,6 +87,7 @@ namespace vencord
         std::unordered_map<std::uint32_t, pw::node_info> nodes;
         std::unordered_map<std::uint32_t, pw::port_info> ports;
         std::unordered_map<std::uint32_t, pw::link_info> links;
+        std::unordered_map<std::uint32_t, bound_node> bound;
 
       private:
         std::jthread worker;
